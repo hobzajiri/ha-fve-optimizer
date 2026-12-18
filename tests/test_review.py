@@ -604,3 +604,41 @@ async def test_apply_ai_proposal_requires_id(hass: HomeAssistant) -> None:
         raise AssertionError("expected error")
     except Exception as err:  # noqa: BLE001
         assert "proposal" in str(err).lower() or "review" in str(err).lower()
+
+
+async def test_manual_switch_on_export_reaches_ai(hass: HomeAssistant, freezer) -> None:
+    """Export below the borrow threshold, user turns the boiler on by hand.
+
+    The review must see the spill and why the boiler waited, so it does not
+    call the manual switch unnecessary.
+    """
+    Recorder(hass)
+    calls = _fake_ai(hass)
+    # 800 W export, battery full: 800 + 1000 W borrow < 2000 W → boiler waits.
+    _states(hass, grid=-800, batt=0, soc=100, limit="10000", switch__boiler="off")
+    coordinator = await _setup(
+        hass, _entry({"export_limit_control": False, "ai_task_entity": "ai_task.t"},
+                     ("switched", BOILER))
+    )
+    for _ in range(4):
+        freezer.tick(15)
+        await coordinator.async_refresh()
+    sid = next(iter(coordinator.devices))
+    assert coordinator.data.devices[sid]["reason"] == "waiting_for_surplus"
+
+    hass.states.async_set("switch.boiler", "on")
+    hass.states.async_set("sensor.grid", "0")
+    hass.states.async_set("sensor.batt", "-1200")
+    freezer.tick(15)
+    await coordinator.async_refresh()
+
+    await coordinator.async_run_review()
+    data = json.loads(calls[0].data["instructions"].split("Data dne:\n", 1)[1])
+    manual = data["manual_switches"]
+    assert manual and manual[-1]["action"] == "on"
+    assert manual[-1]["grid_w"] == -800
+    assert manual[-1]["device_reason_before"] == "waiting_for_surplus"
+    assert any(v["export_kwh"] > 0 for v in data["grid_by_hour"].values())
+    rule = data["devices"]["Bojler"]["start_rule"]
+    assert rule["min_surplus_with_borrow_w"] == 1000
+    assert rule["min_surplus_with_borrow_refill_w"] == 400

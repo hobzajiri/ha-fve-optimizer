@@ -147,11 +147,16 @@ v atributu `details`.
 ### Dorovnání z baterie
 
 Zařízení nastavují výkon po krocích (auto po 1 A = 690 W na 3 fázích, bojler
-jen celým příkonem). Když je baterie plná, zaokrouhlí se na **nejbližší** krok
-a rozdíl, nejvýš polovinu kroku, dorovná baterie. Přebytek tak neteče do sítě.
+jen celým příkonem). Při přetoku se zaokrouhlí nahoru a rozdíl dorovná baterie.
+Přebytek tak neteče do sítě.
 
-* Při **přetoku** a SoC nad rezervou, nebo u **plné baterie** (od SoC plné
-  baterie dolů o 5 % – mělké cykly nahoře).
+* Auto: nejvýš polovinu kroku (1 A).
+* Bojler: **Půjčka z baterie pro bojler** (výchozí 50 % příkonu – 2kW bojler
+  se zapne při přetoku 1 kW). Když predikce slibuje, že se baterie dnes ještě
+  dobije, platí **Půjčka z baterie, když se dobije** (výchozí 80 % – start už
+  při 400 W), protože vybití do bojleru slunce vrátí.
+* Při **přetoku** a SoC nad rezervou, nebo u **plné baterie**. Půjčuje se
+  nejvýš 5 % SoC od začátku půjčky (mělké cykly), pak se baterie dobije.
 * Jen při výrobě a když baterie nemá tvrdou přednost.
 * Zapínání a vypínání dál hlídají zpoždění a minimální doby běhu.
 * Vypíná se přepínačem **Dorovnávat z plné baterie**.

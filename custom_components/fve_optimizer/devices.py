@@ -209,6 +209,8 @@ class ManagedDevice:
         self.hdo_schedule: Any = None
         # May round its power up by half a step from a full battery this cycle.
         self.borrow = False
+        # Share of nominal power a fixed-power load may take from the battery (0–1).
+        self.borrow_share = BORROW_STEP_SHARE
         # Away mode: defer surplus heating so the EV can take it before leave.
         self.away_defer_surplus = False
         # Solar energy (kWh) this device can still expect today, None = no forecast.
@@ -881,8 +883,10 @@ class SwitchedDevice(ManagedDevice):
             self._on_debounce.reset()
             self._off_debounce.reset()
         else:
-            # Up to half of nominal may be borrowed from the battery (above reserve).
-            borrow = self.nominal_w * BORROW_STEP_SHARE if self.borrow else 0.0
+            # Part of nominal may be borrowed from the battery (above reserve):
+            # battery_borrow_pct, or battery_borrow_refill_pct when the forecast
+            # still refills the battery today.
+            borrow = self.nominal_w * self.borrow_share if self.borrow else 0.0
             start_margin = 0.0 if self.borrow else self.cfg(CONF_ON_MARGIN)
             keep_ok = budget + borrow >= status.actual_w - self.cfg(CONF_OFF_TOLERANCE)
             start_ok = (

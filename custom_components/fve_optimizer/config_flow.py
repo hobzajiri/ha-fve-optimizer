@@ -89,6 +89,8 @@ from .const import (
     CONF_NOTIFY_SERVICE,
     CONF_PERSISTENT_NOTIFICATION,
     CONF_BATTERY_BORROW,
+    CONF_BATTERY_BORROW_PCT,
+    CONF_BATTERY_BORROW_REFILL_PCT,
     CONF_BATTERY_FULL_SOC,
     CONF_EXPORT_CONTROL,
     CONF_EXPORT_RERAISE,
@@ -239,6 +241,10 @@ def _control_schema(v: dict[str, Any]) -> vol.Schema:
             _req(CONF_EXPORT_RERAISE, v, DEFAULTS): selector.BooleanSelector(),
             _req(CONF_BATTERY_FULL_SOC, v, DEFAULTS): _tunable(CONF_BATTERY_FULL_SOC),
             _req(CONF_BATTERY_BORROW, v, DEFAULTS): selector.BooleanSelector(),
+            _req(CONF_BATTERY_BORROW_PCT, v, DEFAULTS): _tunable(CONF_BATTERY_BORROW_PCT),
+            _req(CONF_BATTERY_BORROW_REFILL_PCT, v, DEFAULTS): _tunable(
+                CONF_BATTERY_BORROW_REFILL_PCT
+            ),
             _req(CONF_EXPORT_LIMIT_NORMAL, v, DEFAULTS): _tunable(CONF_EXPORT_LIMIT_NORMAL),
             _req(CONF_EXPORT_LIMIT_RAISED, v, DEFAULTS): _tunable(CONF_EXPORT_LIMIT_RAISED),
             _opt(CONF_PHASE_CURRENTS, v): _entity("sensor", multiple=True),

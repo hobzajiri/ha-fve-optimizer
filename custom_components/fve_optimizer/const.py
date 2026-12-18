@@ -46,7 +46,11 @@ CONF_EXPORT_RERAISE: Final = "export_limit_reraise"
 CONF_BATTERY_FULL_SOC: Final = "battery_full_soc"
 # Round device power up to the next step from a full battery
 CONF_BATTERY_BORROW: Final = "battery_borrow"
-BORROW_STEP_SHARE: Final = 0.5  # at most half a step comes from the battery
+BORROW_STEP_SHARE: Final = 0.5  # EV: at most half an amp step comes from the battery
+# Fixed-power loads (boiler): share of nominal power the battery may cover (%).
+CONF_BATTERY_BORROW_PCT: Final = "battery_borrow_pct"
+# Same, when the forecast still refills the battery today (discharge is free).
+CONF_BATTERY_BORROW_REFILL_PCT: Final = "battery_borrow_refill_pct"
 BORROW_SOC_BAND: Final = 5.0  # stop borrowing this much below "full" (legacy top band)
 CURRENT_UP_DELAY: Final = 30  # s a higher charging current must hold before it is set
 # Chronic deadline-risk push: after this many calendar days in a row, notify at most weekly.
@@ -112,6 +116,8 @@ DEFAULTS: Final[dict[str, object]] = {
     CONF_EXPORT_RERAISE: False,
     CONF_BATTERY_FULL_SOC: 99.0,
     CONF_BATTERY_BORROW: True,
+    CONF_BATTERY_BORROW_PCT: 50.0,
+    CONF_BATTERY_BORROW_REFILL_PCT: 80.0,
     CONF_EXPORT_LIMIT_NORMAL: 0.0,
     CONF_EXPORT_LIMIT_RAISED: 10000.0,
     CONF_MAIN_BREAKER_A: 25.0,
@@ -275,6 +281,8 @@ HUB_TUNABLES: Final[tuple[Tunable, ...]] = (
     Tunable(CONF_EXPORT_RERAISE, kind="switch"),
     Tunable(CONF_BATTERY_FULL_SOC, 80, 100, 0.5, "%"),
     Tunable(CONF_BATTERY_BORROW, kind="switch"),
+    Tunable(CONF_BATTERY_BORROW_PCT, 0, 90, 5, "%"),
+    Tunable(CONF_BATTERY_BORROW_REFILL_PCT, 0, 90, 5, "%"),
     Tunable(CONF_EXPORT_LIMIT_NORMAL, 0, 100000, 1),
     Tunable(CONF_EXPORT_LIMIT_RAISED, 0, 100000, 1),
     Tunable(CONF_MAIN_BREAKER_A, 6, 100, 1, "A"),

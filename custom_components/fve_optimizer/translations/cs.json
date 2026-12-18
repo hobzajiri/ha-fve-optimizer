@@ -75,6 +75,8 @@
           "export_limit_reraise": "Povolit přetok znovu během dne",
           "battery_full_soc": "SoC plné baterie",
           "battery_borrow": "Dorovnávat z plné baterie",
+          "battery_borrow_pct": "Půjčka z baterie pro bojler",
+          "battery_borrow_refill_pct": "Půjčka z baterie, když se dobije",
           "input_timeout_s": "Časový limit dat",
           "dry_run": "Jen sledovat",
           "ai_task_entity": "AI pro denní hodnocení (volitelné)",
@@ -103,7 +105,9 @@
           "export_limit_control": "Zapnuto: limit se zvedne jednou denně ráno, když je kam ukládat a predikce slibuje přebytek nad spotřebu domu a baterie; sníží se jen tehdy, když není kam ukládat (plná baterie, nahřátý bojler, nabité/odpojené auto). Večer bez výroby se nemění. Vypnuto: limit zůstane, jak ho nastavíš.",
           "export_limit_reraise": "Po snížení limitu ho během dne znovu zvedne, když se objeví kam ukládat (např. přijede auto). Vypnuto = nejvýš jednou denně (méně zápisů do střídače).",
           "battery_full_soc": "Od tohoto SoC se baterie bere jako plná (už neukládá).",
-          "battery_borrow": "Když je baterie plná, zařízení se zaokrouhlí na nejbližší krok – auto o 1 A, bojler se zapne už při polovině příkonu. Rozdíl dorovná baterie, místo aby přebytek tekl do sítě. Půjčuje se jen do SoC plné baterie − 5 %, pak se baterie dobije.",
+          "battery_borrow": "Když je baterie plná, zařízení se zaokrouhlí na nejbližší krok – auto o 1 A, bojler podle „Půjčky z baterie“. Rozdíl dorovná baterie, místo aby přebytek tekl do sítě. Půjčuje se nejvýš 5 % SoC od začátku půjčky, pak se baterie dobije.",
+          "battery_borrow_pct": "Kolik % příkonu bojleru (zařízení s pevným výkonem) smí při přetoku dorovnat baterie. 50 % = 2kW bojler se zapne už při přetoku 1 kW.",
+          "battery_borrow_refill_pct": "Totéž, když předpověď slibuje, že se baterie dnes ještě dobije – vybití do bojleru se slunce vrátí. 80 % = 2kW bojler se zapne už při přetoku 400 W.",
           "input_timeout_s": "Když ze střídače (síť, baterie, SoC) déle nepřijdou data, zařízení řízená přebytky se vypnou. Termíny běží dál. 0 = vypnuto.",
           "dry_run": "Integrace počítá, loguje a zobrazuje rozhodnutí, ale nic nespíná ani nezapisuje limit přetoku. Na vyzkoušení na skutečné instalaci.",
           "ai_task_entity": "AI Task entita, např. z integrace Google Generative AI nebo Anthropic. Každý den vyhodnotí rozhodnutí a navrhne úpravy nastavení – nic sama nemění.",
@@ -261,6 +265,8 @@
           "export_limit_reraise": "Povolit přetok znovu během dne",
           "battery_full_soc": "SoC plné baterie",
           "battery_borrow": "Dorovnávat z plné baterie",
+          "battery_borrow_pct": "Půjčka z baterie pro bojler",
+          "battery_borrow_refill_pct": "Půjčka z baterie, když se dobije",
           "input_timeout_s": "Časový limit dat",
           "dry_run": "Jen sledovat",
           "ai_task_entity": "AI pro denní hodnocení (volitelné)",
@@ -289,7 +295,9 @@
           "export_limit_control": "Zapnuto: limit se zvedne jednou denně ráno, když je kam ukládat a predikce slibuje přebytek nad spotřebu domu a baterie; sníží se jen tehdy, když není kam ukládat (plná baterie, nahřátý bojler, nabité/odpojené auto). Večer bez výroby se nemění. Vypnuto: limit zůstane, jak ho nastavíš.",
           "export_limit_reraise": "Po snížení limitu ho během dne znovu zvedne, když se objeví kam ukládat (např. přijede auto). Vypnuto = nejvýš jednou denně (méně zápisů do střídače).",
           "battery_full_soc": "Od tohoto SoC se baterie bere jako plná (už neukládá).",
-          "battery_borrow": "Když je baterie plná, zařízení se zaokrouhlí na nejbližší krok – auto o 1 A, bojler se zapne už při polovině příkonu. Rozdíl dorovná baterie, místo aby přebytek tekl do sítě. Půjčuje se jen do SoC plné baterie − 5 %, pak se baterie dobije.",
+          "battery_borrow": "Když je baterie plná, zařízení se zaokrouhlí na nejbližší krok – auto o 1 A, bojler podle „Půjčky z baterie“. Rozdíl dorovná baterie, místo aby přebytek tekl do sítě. Půjčuje se nejvýš 5 % SoC od začátku půjčky, pak se baterie dobije.",
+          "battery_borrow_pct": "Kolik % příkonu bojleru (zařízení s pevným výkonem) smí při přetoku dorovnat baterie. 50 % = 2kW bojler se zapne už při přetoku 1 kW.",
+          "battery_borrow_refill_pct": "Totéž, když předpověď slibuje, že se baterie dnes ještě dobije – vybití do bojleru se slunce vrátí. 80 % = 2kW bojler se zapne už při přetoku 400 W.",
           "input_timeout_s": "Když ze střídače (síť, baterie, SoC) déle nepřijdou data, zařízení řízená přebytky se vypnou. Termíny běží dál. 0 = vypnuto.",
           "dry_run": "Integrace počítá, loguje a zobrazuje rozhodnutí, ale nic nespíná ani nezapisuje limit přetoku. Na vyzkoušení na skutečné instalaci.",
           "ai_task_entity": "AI Task entita, např. z integrace Google Generative AI nebo Anthropic. Každý den vyhodnotí rozhodnutí a navrhne úpravy nastavení – nic sama nemění.",
@@ -925,6 +933,12 @@
       },
       "battery_full_soc": {
         "name": "SoC plné baterie"
+      },
+      "battery_borrow_pct": {
+        "name": "Půjčka z baterie pro bojler"
+      },
+      "battery_borrow_refill_pct": {
+        "name": "Půjčka z baterie, když se dobije"
       },
       "input_timeout_s": {
         "name": "Časový limit dat"

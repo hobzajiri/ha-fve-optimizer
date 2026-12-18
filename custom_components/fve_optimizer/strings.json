@@ -75,6 +75,8 @@
           "export_limit_reraise": "Allow export again during the day",
           "battery_full_soc": "Battery full SoC",
           "battery_borrow": "Round up from a full battery",
+          "battery_borrow_pct": "Battery borrow for boiler",
+          "battery_borrow_refill_pct": "Battery borrow when it refills",
           "input_timeout_s": "Data timeout",
           "dry_run": "Watch only",
           "ai_task_entity": "AI for the daily review (optional)",
@@ -103,7 +105,9 @@
           "export_limit_control": "On: the limit is raised once a day in the morning when something can store energy and the forecast promises surplus beyond the house and battery; lowered only when nothing can store (battery full, boiler hot, car charged/away). It is not touched in the evening. Off: the limit stays as you set it.",
           "export_limit_reraise": "After lowering, raise the limit again the same day when storage appears (e.g. the car arrives). Off = at most once a day (fewer inverter writes).",
           "battery_full_soc": "From this SoC the battery counts as full (stores nothing more).",
-          "battery_borrow": "When the battery is full, devices are rounded to the nearest step – the car by 1 A, the boiler starts at half its power. The battery covers the difference instead of exporting. Borrowing stops 5 % below full, then the battery recharges.",
+          "battery_borrow": "When the battery is full, devices are rounded to the nearest step – the car by 1 A, the boiler per 'Battery borrow for boiler'. The battery covers the difference instead of exporting. Borrowing stops 5 % SoC below where it started, then the battery recharges.",
+          "battery_borrow_pct": "How many % of a fixed-power load's (boiler) power the battery may cover while exporting. 50 % = a 2 kW boiler starts at 1 kW export.",
+          "battery_borrow_refill_pct": "Same, when the forecast says the battery still refills today – the sun puts the discharge back. 80 % = a 2 kW boiler starts at 400 W export.",
           "input_timeout_s": "When no inverter data (grid, battery, SoC) arrives for this long, surplus devices are stopped. Deadlines continue. 0 = off.",
           "dry_run": "The integration computes, logs and shows decisions but switches nothing and writes no export limit. For trying it on a real installation.",
           "ai_task_entity": "AI Task entity, e.g. from the Google Generative AI or Anthropic integration. Reviews the decisions every day and suggests setting changes – it changes nothing itself.",
@@ -261,6 +265,8 @@
           "export_limit_reraise": "Allow export again during the day",
           "battery_full_soc": "Battery full SoC",
           "battery_borrow": "Round up from a full battery",
+          "battery_borrow_pct": "Battery borrow for boiler",
+          "battery_borrow_refill_pct": "Battery borrow when it refills",
           "input_timeout_s": "Data timeout",
           "dry_run": "Watch only",
           "ai_task_entity": "AI for the daily review (optional)",
@@ -289,7 +295,9 @@
           "export_limit_control": "On: the limit is raised once a day in the morning when something can store energy and the forecast promises surplus beyond the house and battery; lowered only when nothing can store (battery full, boiler hot, car charged/away). It is not touched in the evening. Off: the limit stays as you set it.",
           "export_limit_reraise": "After lowering, raise the limit again the same day when storage appears (e.g. the car arrives). Off = at most once a day (fewer inverter writes).",
           "battery_full_soc": "From this SoC the battery counts as full (stores nothing more).",
-          "battery_borrow": "When the battery is full, devices are rounded to the nearest step – the car by 1 A, the boiler starts at half its power. The battery covers the difference instead of exporting. Borrowing stops 5 % below full, then the battery recharges.",
+          "battery_borrow": "When the battery is full, devices are rounded to the nearest step – the car by 1 A, the boiler per 'Battery borrow for boiler'. The battery covers the difference instead of exporting. Borrowing stops 5 % SoC below where it started, then the battery recharges.",
+          "battery_borrow_pct": "How many % of a fixed-power load's (boiler) power the battery may cover while exporting. 50 % = a 2 kW boiler starts at 1 kW export.",
+          "battery_borrow_refill_pct": "Same, when the forecast says the battery still refills today – the sun puts the discharge back. 80 % = a 2 kW boiler starts at 400 W export.",
           "input_timeout_s": "When no inverter data (grid, battery, SoC) arrives for this long, surplus devices are stopped. Deadlines continue. 0 = off.",
           "dry_run": "The integration computes, logs and shows decisions but switches nothing and writes no export limit. For trying it on a real installation.",
           "ai_task_entity": "AI Task entity, e.g. from the Google Generative AI or Anthropic integration. Reviews the decisions every day and suggests setting changes – it changes nothing itself.",
@@ -925,6 +933,12 @@
       },
       "battery_full_soc": {
         "name": "Battery full SoC"
+      },
+      "battery_borrow_pct": {
+        "name": "Battery borrow for boiler"
+      },
+      "battery_borrow_refill_pct": {
+        "name": "Battery borrow when it refills"
       },
       "input_timeout_s": {
         "name": "Data timeout"

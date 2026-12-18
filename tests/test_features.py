@@ -1346,3 +1346,64 @@ async def test_device_energy_and_cost_statistics(hass: HomeAssistant, freezer) -
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert abs(entry.runtime_data.device_stats(sid)["cost"] - 3.0) < 0.02
+
+
+async def test_boiler_borrow_pct_is_configurable(hass: HomeAssistant) -> None:
+    """800 W export, 2 kW boiler: 50 % borrow waits, 70 % starts (100 W reserve_w)."""
+    rec = Recorder(hass)
+    _states(hass, grid=-800, batt=0, soc=100, limit="10000", switch__boiler="off")
+    await _setup(hass, _entry({"night_target": False}, ("switched", BOILER)))
+    assert ("turn_on", "switch.boiler", None) not in rec.calls
+
+
+async def test_boiler_borrow_pct_higher_starts(hass: HomeAssistant) -> None:
+    rec = Recorder(hass)
+    _states(hass, grid=-800, batt=0, soc=100, limit="10000", switch__boiler="off")
+    await _setup(
+        hass, _entry({"night_target": False, "battery_borrow_pct": 70}, ("switched", BOILER))
+    )
+    assert ("turn_on", "switch.boiler", None) in rec.calls
+
+
+async def test_boiler_borrows_more_when_forecast_refills_battery(
+    hass: HomeAssistant, freezer
+) -> None:
+    """Sunny forecast refills the battery → 80 % share: 500 W export starts 2 kW."""
+    await hass.config.async_set_time_zone("Europe/Prague")
+    rec = Recorder(hass)
+    freezer.move_to(datetime(2026, 9, 30, 11, 0, tzinfo=PRAGUE))
+    _sun(hass, "above_horizon", datetime(2026, 9, 30, 19, 0, tzinfo=PRAGUE),
+         datetime(2026, 10, 1, 7, 0, tzinfo=PRAGUE))
+    _states(hass, grid=-500, batt=0, soc=80, limit="10000", switch__boiler="off",
+            sensor__forecast="30")
+    coordinator = await _setup(
+        hass, _entry({"night_target": False, "forecast_remaining_today": "sensor.forecast"},
+                     ("switched", BOILER))
+    )
+    assert coordinator.data.forecast_covers_battery
+    assert ("turn_on", "switch.boiler", None) in rec.calls
+
+
+async def test_borrow_band_counts_from_start_soc(hass: HomeAssistant, freezer) -> None:
+    """Started at 70 % on export: keeps running at 67 %, stops below 65 %."""
+    Recorder(hass)
+    _states(hass, grid=-1200, batt=0, soc=70, limit="10000", switch__boiler="off")
+    coordinator = await _setup(hass, _entry({"night_target": False}, ("switched", BOILER)))
+    sid = next(iter(coordinator.devices))
+    assert coordinator.data.borrow_active
+    assert coordinator.data.devices[sid]["active"]
+
+    # Boiler on: export gone, battery covers the rest.
+    hass.states.async_set("switch.boiler", "on")
+    hass.states.async_set("sensor.grid", "0")
+    hass.states.async_set("sensor.batt", "-800")
+    hass.states.async_set("sensor.soc", "67")
+    freezer.tick(15)
+    await coordinator.async_refresh()
+    assert coordinator.data.borrow_active
+    assert coordinator.data.devices[sid]["reason"] == "running"
+
+    hass.states.async_set("sensor.soc", "64.5")
+    freezer.tick(15)
+    await coordinator.async_refresh()
+    assert not coordinator.data.borrow_active

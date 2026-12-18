@@ -18,11 +18,16 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AI_TASK_ENTITY,
+    CONF_BATTERY_BORROW,
+    CONF_BATTERY_BORROW_PCT,
+    CONF_BATTERY_BORROW_REFILL_PCT,
     CONF_MIN_OFF_TIME,
     CONF_MIN_ON_TIME,
     CONF_OFF_DELAY,
     CONF_ON_DELAY,
+    CONF_ON_MARGIN,
     DEVICE_TUNABLES,
+    SUBENTRY_SWITCHED,
     HUB_TUNABLES,
     Tunable,
 )
@@ -114,6 +119,14 @@ Spínání – jen skutečná sepnutí relé / nabíjení:
   ~15–20 min jen při opravdu agresivním cvakání.
 - Zhodnoť i ruční zásahy: byly v souladu s doporučeními, nebo ukazují, co
   integrace přehlédla? „recommendations“ a „plan_match_pct“ k tomu pomáhají.
+- Ruční zapnutí („mimo integraci“) je silný signál, že integrace něco přehlédla.
+  „manual_switches“ ukazuje stav těsně před zásahem (grid_w < 0 = přetok,
+  device_reason_before) a „grid_by_hour“ přetok v dané hodině. Když před ručním
+  zapnutím tekl přetok a zařízení čekalo (waiting_for_surplus, no_surplus…),
+  je to chyba řízení, ne zbytečný zásah: porovnej přetok s „start_rule“ zařízení
+  a řekni, proč nespustilo (např. přetok pod min_surplus_with_borrow_w); navrhni
+  vyšší battery_borrow_pct / battery_borrow_refill_pct (hub).
+  Ruční zapnutí NEvysvětluj jako „hunting“ a neprodlužuj kvůli němu delaye.
 
 Konkrétní oblasti (uveď jen když data ukazují problém nebo příležitost):
 - termíny at_risk / málo NT oken → nejdřív deadline_safety_factor (kalibrace: <1 když
@@ -122,7 +135,8 @@ Konkrétní oblasti (uveď jen když data ukazují problém nebo příležitost)
 - forecast nestačí na baterii a zařízení bez termínu = OK (mají čekat); se zapnutým
   termínem mají jít ze sítě / NT;
 - vysoký export / unused_export při volné kapacitě (auto připojené, bojler pod max)
-  → trestej známku; navrhni margin, borrow, delaye nebo limity SoC/teploty;
+  → trestej známku; navrhni margin, battery_borrow_pct / battery_borrow_refill_pct,
+  delaye nebo limity SoC/teploty;
 - forecast_covers_battery=false a SoC nad rezervou: nehoardovat baterii na úkor
   přetoku – zařízení mají brát nevyužitý export;
 - „calibration“: deník metrik a last_changes – navrhuj jen při shodě více dnů,
@@ -559,6 +573,7 @@ def build_day_data(coordinator: FveOptimizerCoordinator) -> dict[str, Any]:
         if device_outlook.get("at_risk"):
             deadlines_at_risk.append(device.name)
         devices[device.name] = {
+            **_start_rule(conf, device),
             "energy_kwh_today": coordinator.device_stats(sid).get("today", {}),
             "plan_match_pct": round(100 * match[0] / match[1]) if match and match[1] else None,
             "switching": switching,
@@ -579,6 +594,14 @@ def build_day_data(coordinator: FveOptimizerCoordinator) -> dict[str, Any]:
                 "battery_charge_kwh": day.get("battery_charge_kwh", 0.0),
                 "battery_discharge_kwh": day.get("battery_discharge_kwh", 0.0),
             },
+            # Hours with traffic only; lets the AI see a midday spill behind a manual switch.
+            "grid_by_hour": {
+                h: v
+                for h, v in sorted((day.get("grid_by_hour") or {}).items())
+                if v.get("import_kwh", 0) >= 0.01 or v.get("export_kwh", 0) >= 0.01
+            },
+            # State the optimizer saw right before each manual (mimo integraci) switch.
+            "manual_switches": day.get("manual_switches", []),
             "battery_now": {
                 "soc": snap.battery_soc if snap else None,
                 "target_soc": snap.effective_target_soc if snap else None,
@@ -629,6 +652,35 @@ def build_day_data(coordinator: FveOptimizerCoordinator) -> dict[str, Any]:
             "decision_log": log[-DECISION_LOG_FOR_AI:],
         }
     )
+
+
+def _start_rule(conf: dict[str, Any], device: Any) -> dict[str, Any]:
+    """How much surplus a fixed-power load needs before the optimizer starts it."""
+    if device.kind != SUBENTRY_SWITCHED:
+        return {}
+    nominal = float(device.nominal_w)
+    enabled = bool(conf.get(CONF_BATTERY_BORROW))
+
+    def with_borrow(key: str) -> float | None:
+        if not enabled:
+            return None
+        return round(nominal * (1 - min(float(conf.get(key) or 0), 90.0) / 100))
+
+    return {
+        "nominal_w": nominal,
+        "start_rule": {
+            # Borrow on (export + SoC above reserve): surplus ≥ nominal × (1 − pct).
+            "min_surplus_with_borrow_w": with_borrow(CONF_BATTERY_BORROW_PCT),
+            "min_surplus_with_borrow_refill_w": with_borrow(CONF_BATTERY_BORROW_REFILL_PCT),
+            "min_surplus_without_borrow_w": nominal + float(device.config.get(CONF_ON_MARGIN) or 0),
+            "borrow_share_now_pct": round(100 * device.borrow_share) if device.borrow else 0,
+            "note": (
+                "Přetok pod min_surplus_* zařízení nespustí. *_refill_w platí, když "
+                "forecast_covers_battery=true (battery_borrow_refill_pct), jinak "
+                "battery_borrow_pct. Obojí lze navrhnout v proposals."
+            ),
+        },
+    }
 
 
 def _clamp_score(value: Any) -> int:
@@ -1012,6 +1064,18 @@ Dostaneš: původní data dne, hotové hodnocení (známka, shrnutí, problémy,
 dosavadní diskusi. Odpověz na otázku stručně česky. Opírej se o data a hodnocení –
 nevymýšlej čísla. Parametry nastavení uváděj přesnými klíči (např. off_delay_s).
 Nic sama neměň – jen radíš. Když něco z dat neplyne, řekni to.
+
+Uživatel vidí dům naživo. Co popisuje (např. „tekl přetok do sítě, musel jsem
+bojler zapnout ručně“), ber jako pozorování skutečnosti, ne jako omyl:
+- Ověř to v day_data („manual_switches“, „grid_by_hour“, „start_rule“ zařízení,
+  switch_times). Když data uživateli dávají za pravdu, řekni to a oprav hodnocení.
+- Když uživatel s hodnocením nesouhlasí, hodnocení znovu prověř – nebraň ho a
+  neopakuj předchozí odpověď. Splnění termínu ze sítě/NT neznamená, že zásah byl
+  zbytečný: přetok do sítě, který šlo uložit do bojleru, je ztráta.
+- Vysvětli konkrétní mechanismus, proč integrace sama nesepnula (podmínka startu,
+  borrow, rezerva, on_delay…), a navrhni úpravu, která tomu příště zabrání.
+  Když to žádný klíč v settings nedovolí, řekni to otevřeně.
+- Ruční spínání není „rychlé cvakání“ integrace – neřeš ho delší off_delay_s.
 
 Kontext (JSON):
 """

@@ -47,6 +47,8 @@ from .const import (
     CONF_AI_REVIEW_TIME,
     CONF_AI_TASK_ENTITY,
     CONF_BATTERY_BORROW,
+    CONF_BATTERY_BORROW_PCT,
+    CONF_BATTERY_BORROW_REFILL_PCT,
     CONF_BATTERY_FULL_SOC,
     CONF_EXPORT_CONTROL,
     CONF_EXPORT_RERAISE,
@@ -126,6 +128,7 @@ DAY_LOG_SIZE = 150
 SRC_OPTIMIZER = "integrace"
 SRC_RECOMMENDATION = "tlačítko Provést"
 SRC_EXTERNAL = "mimo integraci"
+MANUAL_SWITCH_LOG_SIZE = 20
 REVIEW_HISTORY = 14
 
 
@@ -200,6 +203,7 @@ class FveOptimizerCoordinator(DataUpdateCoordinator[DispatchSnapshot]):
             self.devices[subentry_id] = device_cls(hass, subentry_id, dict(subentry.data))
         self._export_raised: bool | None = None
         self._borrow_active = False
+        self._borrow_start_soc = 100.0  # SoC when borrowing (re)started
         self._inputs_bad_since: float | None = None
         self._recommended_since: dict[str, str] = {}
         # Last decisions for the card's short log (newest first, survives restarts).
@@ -819,8 +823,10 @@ class FveOptimizerCoordinator(DataUpdateCoordinator[DispatchSnapshot]):
         # so surplus goes into the car before leave.
         borrow = self._borrow_allowed(snap, soc)
         snap.borrow_active = borrow
+        share = self._borrow_share(snap)
         for device in active:
             device.borrow = borrow
+            device.borrow_share = share
         first = [d for d in active if d.status.urgent or d.minimum_pending]
         rest = [d for d in active if d not in first]
         consumed = 0.0
@@ -1479,6 +1485,13 @@ class FveOptimizerCoordinator(DataUpdateCoordinator[DispatchSnapshot]):
             ("battery_discharge_kwh", max(-battery, 0.0)),
         ):
             day[key] = day.get(key, 0.0) + watts * hours / 1000
+        # Hourly import/export so the review can check what happened around a
+        # manual switch (daily totals alone cannot show a midday spill).
+        hour = day.setdefault("grid_by_hour", {}).setdefault(
+            f"{dt_util.now():%H}", {"import_kwh": 0.0, "export_kwh": 0.0}
+        )
+        hour["import_kwh"] += max(grid, 0.0) * hours / 1000
+        hour["export_kwh"] += max(-grid, 0.0) * hours / 1000
         powers = {sid: max(d.status.actual_w, 0.0) for sid, d in self.devices.items()}
         total = sum(powers.values())
         today = dt_util.now().date().isoformat()
@@ -1945,6 +1958,31 @@ class FveOptimizerCoordinator(DataUpdateCoordinator[DispatchSnapshot]):
             day["score"] = score
         self.calibration.record_day(self._calibration_day_entry(day, score=score))
 
+    def _record_manual_switch(
+        self, day: dict[str, Any], sid: str, device: ManagedDevice, at: str, on: bool
+    ) -> None:
+        """Keep what the optimizer saw right before a manual switch.
+
+        ``self.data`` is still the previous cycle here, so grid/battery and the
+        device reason are the state the user reacted to (not the load after it).
+        """
+        prev = self.data
+        prev_dev = (prev.devices.get(sid) if prev else None) or {}
+        entry = {
+            "at": at,
+            "device": device.name,
+            "action": "on" if on else "off",
+            "grid_w": prev.grid_w if prev else None,
+            "battery_w": prev.battery_w if prev else None,
+            "soc": prev.battery_soc if prev else None,
+            "budget_w": prev.budget_w if prev else None,
+            "borrow_active": prev.borrow_active if prev else None,
+            "device_reason_before": prev_dev.get("reason"),
+        }
+        events = day.setdefault("manual_switches", [])
+        events.append(entry)
+        del events[:-MANUAL_SWITCH_LOG_SIZE]
+
     def _track_switching(self) -> None:
         """Record observed on/off changes per device (for the review)."""
         day = self.today()
@@ -1957,6 +1995,8 @@ class FveOptimizerCoordinator(DataUpdateCoordinator[DispatchSnapshot]):
                 if time.monotonic() - at > 120:
                     source = SRC_EXTERNAL
                 day["switches"].setdefault(sid, []).append(f"{now} {'on' if on else 'off'} ({source})")
+                if source == SRC_EXTERNAL:
+                    self._record_manual_switch(day, sid, device, now, on)
             self._prev_on[sid] = on
         if self.dry_run:
             # How often reality matched the plan (watch-only).
@@ -2456,9 +2496,11 @@ class FveOptimizerCoordinator(DataUpdateCoordinator[DispatchSnapshot]):
         """Round devices up from the battery: near full, or while exporting.
 
         Export + SoC above reserve: borrow so a slightly short surplus can start
-        a load (1φ EV / boiler) instead of spilling to the grid. Without export,
-        keep the legacy full − band hysteresis so small battery-only surplus is
-        not rounded up into dumps.
+        a load (1φ EV / boiler) instead of spilling to the grid. Once the load
+        runs the export is gone, so borrowing then continues until SoC falls
+        BORROW_SOC_BAND below where it started (at most ``full`` − band) – not
+        below a fixed "full − band", which would stop a boiler started at
+        e.g. 70 % right away and make it cycle with the export.
         """
         producing = self._producing()
         reserve = self._f(CONF_BATTERY_RESERVE_SOC)
@@ -2466,13 +2508,29 @@ class FveOptimizerCoordinator(DataUpdateCoordinator[DispatchSnapshot]):
         exporting = snap.grid_w is not None and snap.grid_w < 0
         if not self.conf.get(CONF_BATTERY_BORROW) or snap.battery_priority or not producing:
             self._borrow_active = False
-        elif exporting and soc > reserve:
+        elif (exporting and soc > reserve) or soc >= full:
+            if not self._borrow_active:
+                self._borrow_start_soc = min(soc, full)
+            else:
+                self._borrow_start_soc = max(self._borrow_start_soc, min(soc, full))
             self._borrow_active = True
-        elif soc >= full:
-            self._borrow_active = True
-        elif soc < full - BORROW_SOC_BAND:
+        elif soc < self._borrow_start_soc - BORROW_SOC_BAND or soc <= reserve:
             self._borrow_active = False
         return self._borrow_active
+
+    def _borrow_share(self, snap: DispatchSnapshot) -> float:
+        """Share of a fixed-power load's nominal the battery may cover (0–0.9).
+
+        When the forecast still refills the battery today, discharging it into
+        the boiler now costs nothing – the sun puts it back – so the larger
+        refill share applies; otherwise the conservative one.
+        """
+        key = (
+            CONF_BATTERY_BORROW_REFILL_PCT
+            if snap.forecast_covers_battery
+            else CONF_BATTERY_BORROW_PCT
+        )
+        return min(max(self._f(key), 0.0), 90.0) / 100
 
     def _export_makes_sense(
         self, snap: DispatchSnapshot, active: list[ManagedDevice], soc: float, house_w: float | None

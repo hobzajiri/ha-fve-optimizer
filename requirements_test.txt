@@ -2,3 +2,7 @@
 # "frontend" (it serves its Lovelace card), so its package is needed too.
 pytest-homeassistant-custom-component==0.13.367
 home-assistant-frontend==20260826.7
+# pytest-homeassistant-custom-component 0.13.367 still patches
+# habluetooth.util.recover_adapter, which 10.0.0 replaced. Without this
+# bound, pip installs habluetooth 10 and every test errors at fixture setup.
+habluetooth<10
